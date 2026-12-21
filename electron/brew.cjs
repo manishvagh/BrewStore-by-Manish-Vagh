@@ -864,7 +864,24 @@ function diffBrewfile(parsed, installedMap, tapNames = []) {
 
 async function readBrewfile(filePath) {
   const text = await fs.readFile(filePath, "utf8");
-  return parseBrewfile(text);
+  return { text, parsed: parseBrewfile(text) };
+}
+
+async function writeTempBrewfile(text) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "brewstore-brewfile-"));
+  const filePath = path.join(dir, "Brewfile");
+  await fs.writeFile(filePath, String(text || ""), "utf8");
+  return { dir, filePath };
+}
+
+async function bundleInstallText(brewPath, text, onData) {
+  const { dir, filePath } = await writeTempBrewfile(text);
+  try {
+    await bundleInstall(brewPath, filePath, onData);
+    return { ok: true, path: filePath };
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 const PROTECTED_TAPS = new Set(["homebrew/core", "homebrew/cask"]);
@@ -1336,6 +1353,7 @@ module.exports = {
   parseBrewfile,
   diffBrewfile,
   readBrewfile,
+  bundleInstallText,
   listTaps,
   addTap,
   removeTap,

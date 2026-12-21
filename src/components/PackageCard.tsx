@@ -2,7 +2,7 @@ import type { BrewPackage } from "../types";
 import { PackageIcon } from "./PackageIcon";
 import { VerifiedName } from "./VerifiedName";
 import { formatBytes } from "../lib/format";
-import { isOfficialCurrent, tokenChannel } from "../lib/trust";
+import { isOfficialCurrent, isOfficialTapPkg, tokenChannel } from "../lib/trust";
 import { BeerMeter } from "./BeerMeter";
 
 interface Props {
@@ -36,6 +36,7 @@ export function PackageCard({
 }: Props) {
   const channel = tokenChannel(pkg.token);
   const official = isOfficialCurrent(pkg);
+  const thirdParty = !isOfficialTapPkg(pkg);
   const blocked = Boolean(pkg.disabled);
   const busyLabel =
     progressLabel ||
@@ -68,6 +69,7 @@ export function PackageCard({
         <div className="pkg-tags">
           <span className="tag">{pkg.type}</span>
           {official && <span className="tag official">Official</span>}
+          {thirdParty && <span className="tag soft">Third-party</span>}
           {channel && <span className="tag soft">@{channel}</span>}
           {pkg.deprecated && <span className="tag warn">Deprecated</span>}
           {pkg.disabled && <span className="tag warn">Disabled</span>}

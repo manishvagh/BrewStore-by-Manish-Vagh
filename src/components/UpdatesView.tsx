@@ -9,6 +9,7 @@ import { progressFor, type JobProgress } from "../lib/brewProgress";
 
 interface Props {
   packages: BrewPackage[];
+  pinnedIds: Set<string>;
   busyId: string | null;
   updatingIds: Set<string>;
   dismissingIds: Set<string>;
@@ -30,6 +31,7 @@ interface Props {
 
 export function UpdatesView({
   packages,
+  pinnedIds,
   busyId,
   updatingIds,
   dismissingIds,
@@ -49,10 +51,17 @@ export function UpdatesView({
   onApplyAppUpdate,
 }: Props) {
   const pending = packages.filter((p) => !dismissingIds.has(`${p.type}:${p.id}`));
+  const pinnedPending = pending.filter(
+    (p) => p.type === "formula" && pinnedIds.has(p.id),
+  );
+  const upgradable = pending.filter(
+    (p) => !(p.type === "formula" && pinnedIds.has(p.id)),
+  );
   const allBusy = updatingAll || busyId === "__all__";
   const currentVersion = appUpdate?.currentVersion || appVersion;
   const appUpdateAvailable = Boolean(appUpdate?.updateAvailable);
   const latestVersion = appUpdate?.latestVersion;
+  const brewStale = Boolean(freshness?.stale) && !updatingBrew;
 
   let appStatus = `Version ${currentVersion}`;
   if (checkingAppUpdate && !appUpdateAvailable) {
@@ -113,7 +122,7 @@ export function UpdatesView({
           </div>
         </div>
 
-        <div className={`update-source-row ${freshness?.stale && !updatingBrew ? "stale" : ""}`}>
+        <div className={`update-source-row ${brewStale ? "stale" : ""}`}>
           <div className="update-source-main">
             <div className="update-source-icon mark" aria-hidden>
               <Package size={18} strokeWidth={2.2} />
@@ -137,7 +146,7 @@ export function UpdatesView({
             ) : (
               <button
                 type="button"
-                className="btn soft"
+                className={`btn ${brewStale ? "primary" : "soft"}`}
                 disabled={allBusy || applyingAppUpdate}
                 onClick={onBrewUpdate}
               >
@@ -148,16 +157,36 @@ export function UpdatesView({
         </div>
       </section>
 
+      {brewStale && (
+        <div className="coach-banner glass-card" role="status">
+          <p>
+            <strong>Update Homebrew first.</strong> Outdated lists can look empty
+            or wrong when taps are stale. Then run Update All.
+          </p>
+          <button
+            type="button"
+            className="btn soft"
+            disabled={updatingBrew || allBusy || applyingAppUpdate}
+            onClick={onBrewUpdate}
+          >
+            Update Homebrew now
+          </button>
+        </div>
+      )}
+
       <header className="section-head row">
         <div>
           <h2>Packages</h2>
           <p>
             {pending.length === 0
               ? "All packages are up to date"
-              : `${pending.length} update${pending.length === 1 ? "" : "s"} available`}
+              : `${upgradable.length} updatable` +
+                (pinnedPending.length
+                  ? ` · ${pinnedPending.length} pinned (skipped by Update All)`
+                  : "")}
           </p>
         </div>
-        {pending.length > 0 &&
+        {upgradable.length > 0 &&
           (allBusy ? (
             <BeerMeter
               size="sm"
@@ -170,6 +199,11 @@ export function UpdatesView({
               className="btn primary"
               disabled={updatingIds.size > 0 || updatingBrew || applyingAppUpdate}
               onClick={onUpdateAll}
+              title={
+                brewStale
+                  ? "Homebrew looks stale — you will be asked to confirm"
+                  : undefined
+              }
             >
               Update All
             </button>
@@ -184,14 +218,15 @@ export function UpdatesView({
         <div className="updates-list">
           {packages.map((pkg) => {
             const key = `${pkg.type}:${pkg.id}`;
-            const isUpdating = updatingIds.has(key) || (allBusy && !dismissingIds.has(key));
+            const pinned = pkg.type === "formula" && pinnedIds.has(pkg.id);
+            const isUpdating = updatingIds.has(key) || (allBusy && !dismissingIds.has(key) && !pinned);
             const isDismissing = dismissingIds.has(key);
             const official = isOfficialCurrent(pkg);
 
             return (
               <article
                 key={key}
-                className={`update-row glass-card ${isDismissing ? "dismissing" : ""} ${isUpdating ? "updating" : ""}`}
+                className={`update-row glass-card ${isDismissing ? "dismissing" : ""} ${isUpdating ? "updating" : ""} ${pinned ? "pinned-row" : ""}`}
               >
                 <button
                   type="button"
@@ -205,9 +240,9 @@ export function UpdatesView({
                     <div className="pkg-tags">
                       <span className="tag">{pkg.type}</span>
                       {official && <span className="tag official">Official</span>}
-                      {isUpdating ? (
-                        <span className="tag soft">Updating…</span>
-                      ) : (
+                      {pinned && <span className="tag soft">Pinned — skipped</span>}
+                      {!pinned && isUpdating && <span className="tag soft">Updating…</span>}
+                      {!pinned && !isUpdating && (
                         <span className="tag soft">Update available</span>
                       )}
                     </div>
@@ -215,7 +250,16 @@ export function UpdatesView({
                 </button>
 
                 <div className="update-row-action">
-                  {isUpdating ? (
+                  {pinned ? (
+                    <button
+                      type="button"
+                      className="btn soft"
+                      onClick={() => onOpen(pkg)}
+                      title="Unpin from package details to allow upgrades"
+                    >
+                      Pinned
+                    </button>
+                  ) : isUpdating ? (
                     <BeerMeter
                       size="sm"
                       label="Updating"

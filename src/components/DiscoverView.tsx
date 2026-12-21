@@ -5,6 +5,7 @@ import { PackageGrid } from "./PackageGrid";
 import { PackageIcon } from "./PackageIcon";
 import { VerifiedName } from "./VerifiedName";
 import { isOfficialCurrent } from "../lib/trust";
+import { formatAge } from "../lib/format";
 import { BeerMeter } from "./BeerMeter";
 import { progressFor, type JobProgress } from "../lib/brewProgress";
 
@@ -19,6 +20,7 @@ interface Props {
   query: string;
   filtering: boolean;
   updateCount: number;
+  catalogCachedAt?: number | null;
   busyId: string | null;
   busyKeys?: Set<string>;
   queuedKeys?: Set<string>;
@@ -27,6 +29,7 @@ interface Props {
   onAction: (action: "install" | "uninstall" | "upgrade", pkg: BrewPackage) => void;
   onOpenCollection: (id: string | null) => void;
   onOpenUpdates: () => void;
+  onRefreshCatalog?: () => void;
 }
 
 function PackageRow({
@@ -144,6 +147,7 @@ export function DiscoverView({
   query,
   filtering,
   updateCount,
+  catalogCachedAt,
   busyId,
   busyKeys,
   queuedKeys,
@@ -152,6 +156,7 @@ export function DiscoverView({
   onAction,
   onOpenCollection,
   onOpenUpdates,
+  onRefreshCatalog,
 }: Props) {
   const browse = packages.slice(0, 8);
   const activeCollection = collections.find(
@@ -161,6 +166,9 @@ export function DiscoverView({
   const featuredLead =
     featured.find((pkg) => !pkg.installed) || featured[0] || null;
   const featuredRest = featured.filter((pkg) => pkg.id !== featuredLead?.id);
+  const catalogAgeMs =
+    typeof catalogCachedAt === "number" ? Date.now() - catalogCachedAt : null;
+  const catalogStale = catalogAgeMs != null && catalogAgeMs > 12 * 60 * 60 * 1000;
 
   if (query || filtering) {
     return (
@@ -213,6 +221,20 @@ export function DiscoverView({
         <div>
           <h1>Discover</h1>
           <p>Browse by job, popularity, or what’s already on this Mac.</p>
+          {catalogAgeMs != null && (
+            <p className={`catalog-freshness ${catalogStale ? "stale" : ""}`}>
+              Catalog cached {formatAge(catalogAgeMs)}
+              {catalogStale ? " — refresh for newer formulae/casks" : ""}
+              {onRefreshCatalog && (
+                <>
+                  {" · "}
+                  <button type="button" className="linkish" onClick={onRefreshCatalog}>
+                    Refresh catalog
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </div>
         {updateCount > 0 && (
           <button type="button" className="btn primary" onClick={onOpenUpdates}>
