@@ -514,6 +514,17 @@ ipcMain.handle("brew:bundle-import", async () => {
   return { ok: true, path: filePath };
 });
 
+ipcMain.handle("brew:bundle-import-text", async (_event, text) => {
+  if (typeof text !== "string" || !text.trim()) {
+    throw new Error("Brewfile text is empty");
+  }
+  const brewPath = await getBrewPath();
+  await locked({ action: "bundle-import" }, async (onData) => {
+    await brew.bundleInstallText(brewPath, text, onData);
+  });
+  return { ok: true };
+});
+
 ipcMain.handle("brew:bundle-preview", async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: "Preview Brewfile",
@@ -525,12 +536,32 @@ ipcMain.handle("brew:bundle-preview", async () => {
   }
   const filePath = result.filePaths[0];
   const brewPath = await getBrewPath();
-  const parsed = await brew.readBrewfile(filePath);
+  const { text, parsed } = await brew.readBrewfile(filePath);
   const installed = await brew.getInstalled(brewPath);
   const taps = await brew.listTaps(brewPath);
   return {
     ok: true,
     path: filePath,
+    text,
+    diff: brew.diffBrewfile(
+      parsed,
+      installed,
+      taps.map((t) => t.name),
+    ),
+  };
+});
+
+ipcMain.handle("brew:bundle-preview-text", async (_event, text) => {
+  if (typeof text !== "string") {
+    throw new Error("Brewfile text required");
+  }
+  const brewPath = await getBrewPath();
+  const parsed = brew.parseBrewfile(text);
+  const installed = await brew.getInstalled(brewPath);
+  const taps = await brew.listTaps(brewPath);
+  return {
+    ok: true,
+    text,
     diff: brew.diffBrewfile(
       parsed,
       installed,

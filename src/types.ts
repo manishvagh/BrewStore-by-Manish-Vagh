@@ -226,10 +226,17 @@ export interface BrewStoreApi {
   getDependents: (pkg: { id: string; type: PackageType }) => Promise<string[]>;
   bundleExport: () => Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
   bundleImport: () => Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
+  bundleImportText: (text: string) => Promise<{ ok: boolean }>;
   bundlePreview: () => Promise<{
     ok: boolean;
     canceled?: boolean;
     path?: string;
+    text?: string;
+    diff?: BrewfileDiff;
+  }>;
+  bundlePreviewText: (text: string) => Promise<{
+    ok: boolean;
+    text?: string;
     diff?: BrewfileDiff;
   }>;
   openExternal: (url: string) => Promise<{ ok: boolean }>;

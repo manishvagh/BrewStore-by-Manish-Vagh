@@ -8,6 +8,7 @@ import type {
 } from "../types";
 import { BeerMeter } from "./BeerMeter";
 import type { JobProgress } from "../lib/brewProgress";
+import { failureLogLines } from "../lib/brewErrors";
 
 type TabId = "taps" | "services" | "cleanup" | "doctor" | "bundle";
 
@@ -77,6 +78,8 @@ export function MaintainView({ api, onLog, onRefreshInstalled, jobProgress }: Pr
   const [bundleMessage, setBundleMessage] = useState<string | null>(null);
   const [bundleDiff, setBundleDiff] = useState<BrewfileDiff | null>(null);
   const [bundlePath, setBundlePath] = useState<string | null>(null);
+  const [bundleText, setBundleText] = useState("");
+  const [bundleDirty, setBundleDirty] = useState(false);
 
   const run = useCallback(
     async (label: string, fn: () => Promise<void>) => {
@@ -89,7 +92,7 @@ export function MaintainView({ api, onLog, onRefreshInstalled, jobProgress }: Pr
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         setError(message);
-        onLog(`✗ ${label}: ${message}`);
+        for (const line of failureLogLines(label, err)) onLog(line);
       } finally {
         setBusy(false);
       }
@@ -438,7 +441,8 @@ export function MaintainView({ api, onLog, onRefreshInstalled, jobProgress }: Pr
         <div className="maintain-panel glass-card">
           <p className="maintain-lead">
             Export your installed set as a Brewfile, preview a file against this
-            Mac, then import to install the missing packages.
+            Mac, trim lines in the editor, then import to install the missing
+            packages.
           </p>
           <div className="maintain-actions">
             <button
@@ -471,6 +475,8 @@ export function MaintainView({ api, onLog, onRefreshInstalled, jobProgress }: Pr
                     return;
                   }
                   setBundlePath(result.path || null);
+                  setBundleText(result.text || "");
+                  setBundleDirty(false);
                   setBundleDiff(result.diff || null);
                   setBundleMessage(
                     result.path ? `Compared ${result.path}` : "Brewfile compared.",
@@ -483,26 +489,68 @@ export function MaintainView({ api, onLog, onRefreshInstalled, jobProgress }: Pr
             <button
               type="button"
               className="btn soft"
+              disabled={busy || !bundleText.trim()}
+              onClick={() =>
+                void run("Re-diff Brewfile", async () => {
+                  const result = await api.bundlePreviewText(bundleText);
+                  setBundleDiff(result.diff || null);
+                  setBundleDirty(false);
+                  setBundleMessage("Compared edited Brewfile.");
+                })
+              }
+            >
+              Re-diff edits
+            </button>
+            <button
+              type="button"
+              className="btn soft"
               disabled={busy}
               onClick={() => {
-                const extra = bundleDiff
-                  ? `\n\nWill install ${bundleDiff.missing.length} missing package(s).`
-                  : "";
-                if (
-                  !window.confirm(
-                    `Import and install packages from a Brewfile? This may take a while.${extra}`,
-                  )
-                ) {
-                  return;
+                const missingTaps =
+                  bundleDiff?.taps.filter((t) => !t.present).map((t) => t.name) || [];
+                const missingCount = bundleDiff?.missing.length ?? null;
+                const parts = [
+                  bundleText.trim()
+                    ? "Import and install from the edited Brewfile?"
+                    : "Import and install packages from a Brewfile file?",
+                  "This may take a while.",
+                ];
+                if (missingTaps.length) {
+                  parts.push(
+                    `Missing taps will need to be added first: ${missingTaps.slice(0, 6).join(", ")}${missingTaps.length > 6 ? "…" : ""}.`,
+                  );
                 }
+                if (missingCount != null) {
+                  parts.push(`Will install ${missingCount} missing package(s).`);
+                }
+                if (bundleDirty) {
+                  parts.push("You have unsaved edits — re-diff first if the preview looks wrong.");
+                }
+                if (!window.confirm(parts.join("\n\n"))) return;
+
                 void run("Import Brewfile", async () => {
-                  const result = await api.bundleImport();
-                  if (result.canceled) {
-                    setBundleMessage("Import canceled.");
-                    return;
+                  if (bundleText.trim()) {
+                    if (missingTaps.length) {
+                      throw new Error(
+                        `Add missing tap(s) first: ${missingTaps.join(", ")}`,
+                      );
+                    }
+                    await api.bundleImportText(bundleText);
+                    setBundleMessage(
+                      bundlePath
+                        ? `Installed from edited ${bundlePath}`
+                        : "Installed from edited Brewfile.",
+                    );
+                  } else {
+                    const result = await api.bundleImport();
+                    if (result.canceled) {
+                      setBundleMessage("Import canceled.");
+                      return;
+                    }
+                    setBundleMessage(`Installed from ${result.path}`);
                   }
-                  setBundleMessage(`Installed from ${result.path}`);
                   setBundleDiff(null);
+                  setBundleDirty(false);
                   await onRefreshInstalled();
                 });
               }}
@@ -511,6 +559,23 @@ export function MaintainView({ api, onLog, onRefreshInstalled, jobProgress }: Pr
             </button>
           </div>
           {bundleMessage && <p className="muted">{bundleMessage}</p>}
+          {(bundleText || bundleDiff) && (
+            <label className="brewfile-editor">
+              <span className="deps-label">
+                Brewfile{bundleDirty ? " (edited — re-diff to refresh preview)" : ""}
+              </span>
+              <textarea
+                value={bundleText}
+                spellCheck={false}
+                rows={12}
+                placeholder="tap / brew / cask lines…"
+                onChange={(e) => {
+                  setBundleText(e.target.value);
+                  setBundleDirty(true);
+                }}
+              />
+            </label>
+          )}
           {bundleDiff && (
             <div className="brewfile-diff-panel">
               {bundlePath && <p className="muted">{bundlePath}</p>}

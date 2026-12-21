@@ -5,7 +5,7 @@ import { getCategory } from "../categories";
 import { PackageIcon } from "./PackageIcon";
 import { VerifiedName } from "./VerifiedName";
 import { brewInstallCommand, formatBytes } from "../lib/format";
-import { isOfficialCurrent, tokenChannel } from "../lib/trust";
+import { isOfficialCurrent, isOfficialTapPkg, tokenChannel } from "../lib/trust";
 import { BeerMeter } from "./BeerMeter";
 import { BeerScroll } from "./BeerScroll";
 
@@ -52,6 +52,7 @@ export function PackageDetail({
   const sourceUrl = pkg.urls.head || pkg.urls.stable || pkg.homepage;
   const channel = tokenChannel(pkg.token);
   const official = isOfficialCurrent(pkg);
+  const thirdParty = !isOfficialTapPkg(pkg);
   const [deps, setDeps] = useState<string[]>([]);
   const [dependents, setDependents] = useState<string[]>([]);
   const [installPlan, setInstallPlan] = useState<InstallPlan | null>(null);
@@ -187,6 +188,7 @@ export function PackageDetail({
             <div className="pkg-tags">
               <span className="tag">{pkg.type}</span>
               {official && <span className="tag official">Official</span>}
+              {thirdParty && <span className="tag soft">Third-party</span>}
               {channel && <span className="tag soft">@{channel}</span>}
               {pkg.deprecated && <span className="tag warn">Deprecated</span>}
               {pkg.disabled && <span className="tag warn">Disabled</span>}

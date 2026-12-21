@@ -48,6 +48,7 @@ import {
 } from "./discovery/search";
 import { resolveTrending } from "./discovery/trending";
 import { brewInstallCommand, formatAge } from "./lib/format";
+import { failureLogLines } from "./lib/brewErrors";
 import { PAYPAL_SUPPORT_URL } from "./lib/donate";
 import { BeerMeter } from "./components/BeerMeter";
 import {
@@ -108,9 +109,10 @@ function App() {
   const [updatingAll, setUpdatingAll] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [brewVersion, setBrewVersion] = useState("Homebrew");
-  const [appVersion, setAppVersion] = useState("1.3.9");
+  const [appVersion, setAppVersion] = useState("1.4.0");
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(() => new Set());
   const [counts, setCounts] = useState({ casks: 0, formulae: 0, total: 0 });
+  const [catalogCachedAt, setCatalogCachedAt] = useState<number | null>(null);
   const [diskUsage, setDiskUsage] = useState<Record<string, number>>({});
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -168,6 +170,7 @@ function App() {
         ]);
         setBrewVersion(info.version);
         setCounts(catalog.counts);
+        setCatalogCachedAt(catalog.cachedAt || null);
         if (api.getAppVersion) {
           void api.getAppVersion().then((v) => setAppVersion(v.version));
         }
@@ -557,7 +560,7 @@ function App() {
         });
         setLog((prev) => [
           ...prev.slice(-100),
-          `✗ ${action} failed: ${err instanceof Error ? err.message : String(err)}`,
+          ...failureLogLines(`${action} ${pkg.id}`, err),
         ]);
       } finally {
         setBusyKeys((prev) => {
@@ -646,10 +649,7 @@ function App() {
       setUpdatingBrew(false);
       void refreshStatus();
     } catch (err) {
-      setLog((prev) => [
-        ...prev.slice(-100),
-        `✗ brew update failed: ${err instanceof Error ? err.message : String(err)}`,
-      ]);
+      setLog((prev) => [...prev.slice(-100), ...failureLogLines("brew update", err)]);
       setUpdatingBrew(false);
     }
   }
@@ -731,24 +731,45 @@ function App() {
 
   async function upgradeAll() {
     if (!api) return;
-    const targets = outdatedPackages.filter((pkg) => !dismissingIds.has(packageKey(pkg)));
-    if (targets.length === 0) return;
+    const pending = outdatedPackages.filter((pkg) => !dismissingIds.has(packageKey(pkg)));
+    const targets = pending.filter(
+      (pkg) => !(pkg.type === "formula" && pinnedIds.has(pkg.id)),
+    );
+    const skippedPinned = pending.length - targets.length;
+    if (targets.length === 0) {
+      setLog((prev) => [
+        ...prev.slice(-100),
+        skippedPinned
+          ? `· Update All skipped — ${skippedPinned} package${skippedPinned === 1 ? " is" : "s are"} pinned`
+          : "· Nothing to update",
+      ]);
+      return;
+    }
+
+    if (freshness?.stale) {
+      const ok = window.confirm(
+        `Homebrew formulae look stale (${formatAge(freshness.ageMs)}).\n\nUpdate packages anyway? Prefer Update Homebrew first so outdated lists are trustworthy.`,
+      );
+      if (!ok) return;
+    }
 
     setBusyId("__all__");
     setUpdatingAll(true);
     setUpdatingIds(new Set(targets.map((pkg) => packageKey(pkg))));
-    setLog((prev) => [...prev, "→ brew upgrade"]);
+    setLog((prev) => [
+      ...prev.slice(-100),
+      skippedPinned
+        ? `→ brew upgrade (${targets.length} packages; ${skippedPinned} pinned skipped)`
+        : `→ brew upgrade (${targets.length})`,
+    ]);
 
     try {
       await api.upgradeAll();
-      setLog((prev) => [...prev, "✓ upgrade finished"]);
+      setLog((prev) => [...prev.slice(-100), "✓ upgrade finished"]);
       for (const pkg of targets) dismissFromUpdates(pkg);
       await refreshStatus();
     } catch (err) {
-      setLog((prev) => [
-        ...prev,
-        `✗ upgrade failed: ${err instanceof Error ? err.message : String(err)}`,
-      ]);
+      setLog((prev) => [...prev.slice(-100), ...failureLogLines("upgrade all", err)]);
       setUpdatingIds(new Set());
       await refreshStatus();
     } finally {
@@ -853,6 +874,8 @@ function App() {
           query={query}
           filtering={Object.values(searchFilters).some(Boolean)}
           updateCount={updateBadgeCount}
+          catalogCachedAt={catalogCachedAt}
+          onRefreshCatalog={() => void loadAll(true)}
           onOpen={openPackage}
           onAction={runAction}
           onOpenCollection={setActiveCollectionId}
@@ -907,6 +930,7 @@ function App() {
       return (
         <UpdatesView
           packages={outdatedPackages}
+          pinnedIds={pinnedIds}
           busyId={busyId}
           updatingIds={updatingIds}
           dismissingIds={dismissingIds}
@@ -1069,6 +1093,7 @@ function App() {
             jobProgress={jobProgress}
             onClear={() => setLog([])}
             onRetry={(id) => void retryActivity(id)}
+            onOpenGuide={(url) => void api?.openExternal(url)}
           />
         </div>
       </aside>

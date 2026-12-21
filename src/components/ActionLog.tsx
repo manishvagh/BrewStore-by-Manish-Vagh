@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ActivitySnapshot } from "../types";
 import { BeerMeter } from "./BeerMeter";
 import { progressFor, type JobProgress } from "../lib/brewProgress";
+import { brewErrorTip, brewGuideUrl } from "../lib/brewErrors";
 
 interface Props {
   lines: string[];
@@ -9,9 +10,17 @@ interface Props {
   jobProgress?: JobProgress;
   onClear: () => void;
   onRetry?: (id: string) => void;
+  onOpenGuide?: (url: string) => void;
 }
 
-export function ActionLog({ lines, snapshot, jobProgress, onClear, onRetry }: Props) {
+export function ActionLog({
+  lines,
+  snapshot,
+  jobProgress,
+  onClear,
+  onRetry,
+  onOpenGuide,
+}: Props) {
   const preRef = useRef<HTMLPreElement>(null);
   const current = snapshot?.current;
   const failed = (snapshot?.recent || [])
@@ -66,19 +75,41 @@ export function ActionLog({ lines, snapshot, jobProgress, onClear, onRetry }: Pr
       )}
       {failed.length > 0 && (
         <ul className="activity-failed">
-          {failed.map((row) => (
-            <li key={row.id}>
-              <span>
-                {row.action}
-                {row.pkgId ? ` ${row.pkgId}` : ""} failed
-              </span>
-              {onRetry && (
-                <button type="button" onClick={() => onRetry(row.id)}>
-                  Retry
-                </button>
-              )}
-            </li>
-          ))}
+          {failed.map((row) => {
+            const tip = brewErrorTip(row.error || row.excerpt || "");
+            return (
+              <li key={row.id}>
+                <div className="activity-failed-main">
+                  <span>
+                    {row.action}
+                    {row.pkgId ? ` ${row.pkgId}` : ""} failed
+                  </span>
+                  {tip && (
+                    <p className="activity-coach">
+                      {tip.title}: {tip.detail}
+                      {tip.guidePath && onOpenGuide && (
+                        <>
+                          {" "}
+                          <button
+                            type="button"
+                            className="linkish"
+                            onClick={() => onOpenGuide(brewGuideUrl(tip.guidePath!))}
+                          >
+                            Guide
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
+                {onRetry && (
+                  <button type="button" onClick={() => onRetry(row.id)}>
+                    Retry
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
